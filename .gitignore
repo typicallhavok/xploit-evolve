@@ -1,0 +1,11 @@
+.venv
+
+.env
+
+__pycache__/
+
+openevolve_temp/
+
+*.pdf
+
+config.json
