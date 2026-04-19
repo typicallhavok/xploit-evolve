@@ -1,11 +1,21 @@
+# Environment files
 .venv
-
 .env
 
+# cache
 __pycache__/
 
+# Reference
 openevolve_temp/
 
+# Referred paper
 *.pdf
 
+# Custom setup
 config.json
+
+Temporary files
+.temp/
+
+# Testing environment
+test_app/

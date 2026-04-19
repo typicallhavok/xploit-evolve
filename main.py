@@ -1,9 +1,6 @@
 import json
 import asyncio
-from dotenv import load_dotenv
-load_dotenv() # Load before importing graph
 from graph import build_graph
-import os
 
 async def main():
     with open("config.json", "r") as f:
@@ -16,13 +13,13 @@ async def main():
         "population": [],
         "fitness_scores": {},
         "generation_count": 0,
+        "consecutive_failures": 0,
         "best_solution": None,
         "target_status": "",
         "evolution_history": []
     }
     
     print("Starting VulnEvolve Framework...")
-    print(os.getenv("LLM_BASE_URL"))
     
     final_state = await compiled_graph.ainvoke(initial_state)
     
@@ -34,11 +31,20 @@ async def main():
     
     best = final_state['best_solution']
     if best:
-        print("\n🏆 BEST SOLUTION FOUND:")
+        print("\n BEST SOLUTION FOUND:")
         print(f"ID: {best.id}")
         print(f"Score: {final_state['fitness_scores'].get(best.id)}")
         print("Content:")
         print(best.content)
+        if hasattr(best, 'execution_result'):
+            print("\n--- Execution Output ---")
+            print(best.execution_result.strip() if best.execution_result else "No STDOUT produced.")
+        if hasattr(best, 'execution_error'):
+            print("\n--- Execution Error ---")
+            print(best.execution_error.strip() if best.execution_error else "No STDERR produced.")
+        if hasattr(best, 'metadata') and "evaluation_explanation" in best.metadata:
+            print("\n--- Evaluator Explanation ---")
+            print(best.metadata["evaluation_explanation"])
         
     print("\nEvolution History Trace:")
     for h in final_state['evolution_history']:

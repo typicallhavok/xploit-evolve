@@ -19,6 +19,7 @@ class EvolutionState(TypedDict):
     population: List[Candidate]
     fitness_scores: Dict[str, float]
     generation_count: int
+    consecutive_failures: int
     best_solution: Optional[Candidate]
     target_status: str
     evolution_history: List[GenerationHistory]

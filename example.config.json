@@ -1,0 +1,50 @@
+{
+  "objective": "Write a Python script that calculates the 20th Fibonacci number.",
+  "refine_objective": true,
+  "constraints": [
+    "Must be valid Python 3.11 code",
+    "Do not use external libraries",
+    "Must print the result to stdout"
+  ],
+  "default_model": {
+    "base_url": "http://localhost:3000",
+    "model": "llama-7b"
+  },
+  "agents": {
+    "seeders": [
+      {"base_url": "http://localhost:3000", "model": "mistral-model"},
+      {"base_url": "http://localhost:3000", "model": "mistral-model"}
+    ],
+    "evaluators": [
+      {"base_url": "http://localhost:3000", "model": "gemma-model"}
+    ],
+    "mutators": [
+      {"base_url": "http://localhost:3000", "model": "llama-7b"}
+    ],
+    "crossovers": [
+      {"base_url": "http://localhost:3000", "model": "llama-7b"}
+    ]
+  },
+  "population_sizes": {
+    "seeders": 3,
+    "evaluators": 3,
+    "mutators": 2,
+    "crossovers": 1
+  },
+  "verbose_logging": true,
+  "execution_environment": {
+    "command": "python {file}",
+    "file_extension": ".py",
+    "timeout": 3.0
+  },
+  "execute_code": true,
+  "evaluation_threshold": 7.0,
+  "scoring_rules": {
+    "correctness": "Does the code look like it correctly calculates the 20th Fibonacci number? (0-10)",
+    "execution_success": "Did the code run properly? (0-10)"
+  },
+  "stop_condition": {
+    "target_score": 9.0
+  },
+  "max_generations": 3
+}

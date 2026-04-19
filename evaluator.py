@@ -14,7 +14,7 @@ import re
 import ast
 
 class LLMScore(BaseModel):
-    explanation: str = Field(description="Step by step reasoning for the assigned score based on STDOUT, STDERR, and Constraints.")
+    explanation: str = Field(description="Step by step reasoning for the assigned score based on STDOUT, STDERR, and Constraints. If the STDOUT indicates a vulnerability was found, you MUST explicitly explain the vulnerability, how it works, and what it affects.")
     score: float = Field(description="Score between 0.0 and 10.0 based on constraints and objectives.", ge=0.0, le=10.0)
 
 def _install_dependencies(content: str, verbose: bool = False):
@@ -65,7 +65,7 @@ async def _execute_code(content: str, config: Dict[str, Any]) -> tuple[str, str]
     # Force use of the active environment's Python executable for .py files
     cmd_template = f"{sys.executable} {{file}}" if ext == ".py" else config.get("execution_environment", {}).get("command", f"{sys.executable} {{file}}")
     
-    timeout = config.get("execution_environment", {}).get("timeout", 15.0)
+    timeout = config.get("execution_environment", {}).get("timeout", 155.0)
 
     # Extract code from markdown block if present to remove explanatory text
     code_match = re.search(r"```(?:python|py)?\s*\n(.*?)```", content, re.DOTALL | re.IGNORECASE)
@@ -128,7 +128,7 @@ async def _single_eval(llm_config, candidate: Candidate, config: Dict[str, Any])
             ("system", "You are an automated code evaluator scoring code out of 10.\n"
                        "CRITICAL RULES:\n"
                        "1. If Execution STDERR contains 'SyntaxError', 'Traceback', or fatal errors, the score MUST BE 0.0. Plain text that fails to compile is worth 0.0.\n"
-                       "2. If the code executes correctly and STDOUT is present, be lenient and score based on how close it is to the objective.\n"
+                       "2. If the code executes correctly and STDOUT is present, be lenient and score based on how close it is to the objective. If the output indicates ANY vulnerability was found, your explanation MUST explicitly detail the exact vulnerability, why it occurs, and its impact.\n"
                        "3. Do not use assert statements for evaluation.\n"
                        "You must output ONLY valid JSON containing 'explanation' and 'score'. Do not wrap in markdown."),
             ("user", "Objective: {obj}\nConstraints: {constr}\n\nCode Content:\n{content}\n\nExecution STDOUT:\n{stdout}\n\nExecution STDERR / Errors:\n{stderr}\n\nFirst provide an explanation, then score this out of 10. Format details: {fmt}")
@@ -163,24 +163,22 @@ async def _single_eval(llm_config, candidate: Candidate, config: Dict[str, Any])
                 res = {"score": 0.0, "explanation": "Failed to parse JSON explanation."}
         
         if isinstance(res, dict):
-            if "evaluation_explanation" not in candidate.metadata:
-                candidate.metadata["evaluation_explanation"] = res.get("explanation", "No reasoning provided.")
-            return float(res.get("score", 0.0))
+            return float(res.get("score", 0.0)), res.get("explanation", "No reasoning provided.")
         elif isinstance(res, (int, float)):
-            return float(res)
+            return float(res), "No reasoning provided."
         elif isinstance(res, str):
             # Sometimes models return a string containing the float number
             try:
-                return float(res.strip())
+                return float(res.strip()), "No reasoning provided."
             except ValueError:
                 pass
                 
-        return 0.0
+        return 0.0, "Failed to parse reasoning."
         
     except Exception as e:
         if config.get("verbose_logging"):
             print(f"[Evaluator] LLM Error: {e}")
-        return 0.0
+        return 0.0, str(e)
 
 async def evaluate_candidate(candidate: Candidate, llm_configs: List[Dict[str, Any]], config: Dict[str, Any]) -> float:
     if config.get("execute_code"):
@@ -189,18 +187,26 @@ async def evaluate_candidate(candidate: Candidate, llm_configs: List[Dict[str, A
         candidate.execution_error = err
     
     tasks = [_single_eval(c, candidate, config) for c in llm_configs]
-    scores = await asyncio.gather(*tasks)
+    results = await asyncio.gather(*tasks)
     
     ensemble_score = 0.0
-    for idx, s in enumerate(scores):
+    worst_score = float("inf")
+    worst_explanation = "No reasoning provided."
+    
+    for idx, (s, expl) in enumerate(results):
         candidate.ensemble_scores[f"llm_{idx}"] = s
         ensemble_score += s
+        if s < worst_score:
+            worst_score = s
+            worst_explanation = expl
+            
+    candidate.metadata["evaluation_explanation"] = worst_explanation
         
     threshold = config.get("evaluation_threshold", 0.0)
-    if any(s < threshold for s in scores):
+    if any(s < threshold for (s, expl) in results):
         return 0.0 
         
-    return ensemble_score / len(scores) if scores else 0.0
+    return ensemble_score / len(results) if results else 0.0
 
 async def evaluate_population(population: List[Candidate], config: Dict[str, Any]) -> Dict[str, float]:
     ensemble = get_agent_configs(config, "evaluators")
