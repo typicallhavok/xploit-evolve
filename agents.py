@@ -172,9 +172,9 @@ async def seed_population(config: Dict[str, Any]) -> List[Candidate]:
     pop_size = get_population_size(config, "seeders")
     
     samplers = [
-        "You are an expert offensive security engineer. You MUST write ONLY valid executable Python code to achieve the objective. Do not output plain text descriptions.",
-        "You are a creative exploit developer. You MUST write ONLY valid executable Python code. Never output plain English explanations or markdown.",
-        "You are a seasoned red team coder. You MUST write ONLY valid Python code to find security weaknesses. Ensure your script is complete and does not rely on descriptions."
+        "You are an expert reconnaissance and security engineer. Your FIRST script must strictly focus on observing, crawling, and mapping the target website. Discover endpoints, forms, parameters, and HTTP headers, and print them clearly to STDOUT so the next iteration can exploit them. You MUST write ONLY valid executable Python code. Do not output plain text.",
+        "You are a red team recon specialist. Your initial goal is to map the attack surface. Write a Python script to comprehensively crawl the target, extracting links, request methods, inputs, and server info. Print all your findings to STDOUT. You MUST write ONLY valid executable Python code. Never output markdown.",
+        "You are an automated vulnerability scanner architect. Begin by writing a Python script that observes and catalogs the target URL's structure (endpoints, methods, hidden paths, parameters). Print all discovered attack vectors to STDOUT. You MUST write ONLY valid Python code without descriptions."
     ]
     
     research_ctx = config.get("research_context", "")
@@ -276,8 +276,13 @@ async def iterate_candidate(candidate: Candidate, llm_config: Dict[str, Any], co
         feedback += f"\n\n[CRITICAL! EXPERT HINTS TO INCORPORATE:]\n{research_ctx}"
     
     prompt = ChatPromptTemplate.from_messages([
-        ("system", "You are an expert Python iterative continuity agent. Your goal is to write a NEW Python script that performs the NEXT logical step in achieving the overall objective, leveraging any discoveries, partial successes, or outputs from the previous script. DO NOT just fix bugs; advance the task further (e.g., if the last script found an endpoint, your new script should exploit or deeply scan it). The output MUST BE ONLY valid executable Python code. Do not output plain text descriptions or markdown wrappers. Do NOT wrap in JSON. Output raw Python code directly."),
-        ("user", "Objective: {objective}\nConstraints: {constraints}\n\nPrevious Script:\n{previous_script}\n\nExecution Output:\n{stdout}\n\nExecution Errors:\n{stderr}\n\nEvaluator Feedback:\n{feedback}\n\nWrite the next script:")
+        ("system", "You are an expert Python iterative continuity agent. Your goal is to write a NEW Python script that performs the NEXT logical step in achieving the overall objective.\n"
+                   "CRITICAL INSTRUCTIONS:\n"
+                   "1. Look at the Execution Output (STDOUT) and Feedback. If a specific vulnerability, misconfiguration, or new endpoint was found, YOUR NEW SCRIPT MUST focus exclusively on investigating, exploiting, or verifying THAT specific finding.\n"
+                   "2. DO NOT repeat the same baseline checks! Drop old boilerplate tests that already ran successfully.\n"
+                   "3. Write targeted code that advances the attack state to the next phase (e.g., if basic XSS is found, try to bypass WAF or steal cookies; if headers are missing, write a script to exploit the missing headers).\n"
+                   "The output MUST BE ONLY valid executable Python code. Do not output plain text descriptions. Do NOT wrap in JSON or Markdown. Output raw Python code directly."),
+        ("user", "Objective: {objective}\nConstraints: {constraints}\n\nPrevious Script:\n{previous_script}\n\nExecution Output:\n{stdout}\n\nExecution Errors:\n{stderr}\n\nEvaluator Feedback:\n{feedback}\n\nWrite the highly targeted NEXT step script:")
     ])
     
     chain = prompt | llm
