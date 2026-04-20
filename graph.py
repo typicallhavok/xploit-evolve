@@ -2,7 +2,7 @@ import random
 import asyncio
 from langgraph.graph import StateGraph, END
 from schemas import EvolutionState, GenerationHistory
-from agents import seed_population, mutate_candidate, crossover_candidates, iterate_candidate, refine_objective, get_agent_configs, get_population_size, distribute_tasks, gather_research
+from agents import seed_population, mutate_candidate, crossover_candidates, iterate_candidate, refine_objective, get_agent_configs, get_population_size, distribute_tasks
 from evaluator import evaluate_population
 
 async def node_refine(state: EvolutionState):
@@ -51,14 +51,8 @@ async def node_evaluate(state: EvolutionState):
     
     if not valid_candidates:
         failures += 1
-        # Everyone was dropped by evaluators (no one beat threshold)
-        if failures >= config.get("research_threshold", 6):
-            print(f"\n[!] Failed {failures} times consecutively. Triggering RESEARCH next.")
-            status = "RESEARCH"
-            failures = 0  # reset after researching
-        else:
-            print(f"\n[!] All candidate failed. Consecutive failures: {failures}/{config.get('research_threshold', 6)}")
-            status = "CONTINUE"
+        print(f"\n[!] All candidate failed. Consecutive failures: {failures}")
+        status = "CONTINUE"
     else:
         status = "WIN" if best_score >= target else "CONTINUE"
         failures = 0
@@ -70,16 +64,6 @@ async def node_evaluate(state: EvolutionState):
         "evolution_history": history,
         "consecutive_failures": failures
     }
-
-async def node_research(state: EvolutionState):
-    config = state["config"].copy()
-    print(f"\n[!] All evaluators scored candidates below threshold. Triggering Web Researcher agent...")
-    best_failing = state["best_solution"]
-    context = await gather_research(config, best_failing)
-    config["research_context"] = context
-    if config.get("verbose_logging"):
-        print(f"[Research] Retrieved Context:\n{context}\n")
-    return {"config": config}
 
 async def node_evolve(state: EvolutionState):
     population = state["population"]
@@ -132,9 +116,6 @@ def condition_stop(state: EvolutionState):
     config = state["config"]
     if state["generation_count"] >= config.get("max_generations", 10):
         return "stop"
-        
-    if state["target_status"] == "RESEARCH":
-        return "research"
             
     return "continue"
 
@@ -144,7 +125,6 @@ def build_graph():
     graph.add_node("Refine", node_refine)
     graph.add_node("Seed", node_seed)
     graph.add_node("Evaluate", node_evaluate)
-    graph.add_node("Research", node_research)
     graph.add_node("Evolve", node_evolve)
     
     graph.set_entry_point("Refine")
@@ -156,11 +136,9 @@ def build_graph():
         condition_stop,
         {
             "continue": "Evolve",
-            "research": "Research",
             "stop": END
         }
     )
-    graph.add_edge("Research", "Evolve")
     graph.add_edge("Evolve", "Evaluate")
     
     return graph.compile()

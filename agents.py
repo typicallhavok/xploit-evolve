@@ -63,12 +63,6 @@ class RefineOutput(BaseModel):
 class SeedOutput(BaseModel):
     candidates: List[str] = Field(description="List of Python code strings. Each item MUST be a fully executable Python script, NOT a description.")
 
-class ResearchOutput(BaseModel):
-    research_context: str = Field(description="Deep expert insights, RAG-like simulated internet facts, or helpful hints to overcome the current failure state.")
-
-class SearchQueryOutput(BaseModel):
-    search_query: str = Field(description="A concise and highly effective search engine query to find a solution or fix for the code bugs online.")
-
 class MutateOutput(BaseModel):
     mutated_content: str = Field(description="The heavily modified/refined Python script. Must be valid executable Python code.")
 
@@ -102,71 +96,6 @@ async def refine_objective(config: Dict[str, Any]) -> tuple[str, List[str]]:
         print("Warning: Objective refinement failed, falling back to original.")
         return config.get("objective", ""), config.get("constraints", [])
 
-async def gather_research(config: Dict[str, Any], best_failing: Candidate) -> str:
-    ensemble = get_agent_configs(config, "researchers")
-    llm_config = ensemble[0] if ensemble else None
-    llm = get_llm(llm_config)
-    
-    # 1. Generate Search Query
-    query_parser = JsonOutputParser(pydantic_object=SearchQueryOutput)
-    query_prompt = ChatPromptTemplate.from_messages([
-        ("system", "You are an expert at writing search engine queries. We failed to solve an objective. Write a single, highly effective search query to find tutorials, documentation, or code snippets to fix the current error. Output EXACTLY as JSON."),
-        ("user", "Objective: {objective}\nConstraints: {constraints}\n\nCurrent error/issue:\n{errors}\n\nFormat instructions: {format_instructions}")
-    ])
-    
-    try:
-        q_res_raw = await (query_prompt | llm).ainvoke({
-            "objective": config.get("objective"),
-            "constraints": "\n".join(config.get("constraints", [])),
-            "errors": best_failing.execution_error or "Semantic/logic failure without stack trace",
-            "format_instructions": query_parser.get_format_instructions()
-        })
-        query_val = query_parser.invoke(q_res_raw)["search_query"]
-    except Exception as e:
-        if config.get("verbose_logging"): print(f"[Research] Search query generation failed: {e}")
-        query_val = config.get("objective") # fallback query
-        
-    if config.get("verbose_logging"):
-        print(f"[Research] Searching the web for: '{query_val}'")
-        
-    # 2. Execute DuckDuckGo Search
-    try:
-        from langchain_community.tools import DuckDuckGoSearchRun
-        ddg = DuckDuckGoSearchRun()
-        # In an async context, prefer running blocking I/O in executor, but simple run() works for demo
-        search_results = await asyncio.to_thread(ddg.run, query_val)
-    except Exception as e:
-        search_results = f"Search disabled or failed: {e}"
-        
-    if config.get("verbose_logging"):
-        print(f"[Research] Search Results retrieved: {search_results[:200]}...")
-
-    # 3. Compile final context
-    parser = JsonOutputParser(pydantic_object=ResearchOutput)
-    prompt = ChatPromptTemplate.from_messages([
-        ("system", "You are an expert problem solver acting as a RAG/internet-browsing assistant. Our agents have failed multiple times to solve the objective. Review the best failing solution, its execution errors, and the latest Web Search Results. Provide deep, expert-level technical context, hints, and correct approaches to unblock the agents. Output EXACTLY as JSON."),
-        ("user", "Objective: {objective}\nConstraints: {constraints}\n\nBest Failing Solution so far:\n{content}\nErrors:\n{errors}\n\nWeb Search Results:\n{search_results}\n\nFormat instructions: {format_instructions}")
-    ])
-    
-    chain = prompt | llm
-    try:
-        raw_res = await chain.ainvoke({
-            "objective": config.get("objective"),
-            "constraints": "\n".join(config.get("constraints", [])),
-            "content": best_failing.content,
-            "errors": best_failing.execution_error,
-            "search_results": search_results,
-            "format_instructions": parser.get_format_instructions()
-        })
-        if config.get("verbose_logging"):
-            print(f"[Research] Raw LLM output:\n{raw_res.content}\n")
-        res = parser.invoke(raw_res)
-        return res["research_context"]
-    except Exception as e:
-        if config.get("verbose_logging"):
-            print(f"[Research] LLM Error: {e}")
-        return "Failed to generate research context. Try simpler implementations."
-
 async def seed_population(config: Dict[str, Any]) -> List[Candidate]:
     ensemble = get_agent_configs(config, "seeders")
     pop_size = get_population_size(config, "seeders")
@@ -177,10 +106,6 @@ async def seed_population(config: Dict[str, Any]) -> List[Candidate]:
         "You are an automated vulnerability scanner architect. Begin by writing a Python script that observes and catalogs the target URL's structure (endpoints, methods, hidden paths, parameters). Print all discovered attack vectors, test results, and raw server response text to STDOUT. You MUST write ONLY valid Python code without descriptions."
     ]
     
-    research_ctx = config.get("research_context", "")
-    if research_ctx:
-        samplers = [s + f" Additional Expert Research Context to leverage: {research_ctx}" for s in samplers]
-        
     tasks = []
     # Distribute requested population size among the configured seeder agents
     for idx, (llm_config, amount) in enumerate(distribute_tasks(ensemble, pop_size)):
@@ -235,10 +160,6 @@ async def mutate_candidate(candidate: Candidate, llm_config: Dict[str, Any], con
     if worst_evaluator:
         feedback += f"\n\nEvaluator Feedback on previous attempt:\n{worst_evaluator}"
         
-    research_ctx = config.get("research_context", "")
-    if research_ctx:
-        feedback += f"\n\n[CRITICAL! EXPERT HINTS TO INCORPORATE:]\n{research_ctx}"
-    
     prompt = ChatPromptTemplate.from_messages([
         ("system", "You are an expert mutation agent and Python developer. Modify the Python code solution to improve it and fix errors if any. The output MUST BE ONLY valid executable Python code. Do not output plain text descriptions or markdown wrappers. Do NOT wrap in JSON. Output raw Python code directly."),
         ("user", "Objective: {objective}\nConstraints: {constraints}\n\nCurrent Python Code Solution:\n{content}{feedback}")
@@ -264,16 +185,13 @@ async def mutate_candidate(candidate: Candidate, llm_config: Dict[str, Any], con
     return Candidate(
         id=str(uuid.uuid4()), 
         content=new_content, 
-        metadata={"parent": candidate.id, "type": "mutation", "research_applied": bool(config.get("research_context"))}
+        metadata={"parent": candidate.id, "type": "mutation"}
     )
 
 async def iterate_candidate(candidate: Candidate, llm_config: Dict[str, Any], config: Dict[str, Any]) -> Candidate:
     llm = get_llm(llm_config)
     
     feedback = candidate.metadata.get("evaluation_explanation", "No feedback provided.")
-    research_ctx = config.get("research_context", "")
-    if research_ctx:
-        feedback += f"\n\n[CRITICAL! EXPERT HINTS TO INCORPORATE:]\n{research_ctx}"
     
     prompt = ChatPromptTemplate.from_messages([
         ("system", "You are an expert Python iterative continuity agent. Your goal is to write a NEW Python script that performs the NEXT logical step in achieving the overall objective.\n"
@@ -307,7 +225,7 @@ async def iterate_candidate(candidate: Candidate, llm_config: Dict[str, Any], co
     return Candidate(
         id=str(uuid.uuid4()), 
         content=new_content, 
-        metadata={"parent": candidate.id, "type": "iteration", "research_applied": bool(config.get("research_context"))}
+        metadata={"parent": candidate.id, "type": "iteration"}
     )
 
 async def crossover_candidates(parent1: Candidate, parent2: Candidate, llm_config: Dict[str, Any], config: Dict[str, Any]) -> Candidate:

@@ -29,7 +29,7 @@ def home():
 @app.route("/search")
 def search():
     query = request.args.get("q", "")
-    return f"<h2>Results for: {query}</h2>"  # ❌ No sanitization
+    return f"<h2>Results for: {query}</h2>"
 
 # --- Vulnerable: SQL Injection ---
 @app.route("/login")

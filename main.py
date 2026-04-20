@@ -18,6 +18,7 @@ async def main():
         "target_status": "",
         "evolution_history": []
     }
+    print(initial_state)
     
     print("Starting Xploit-Evolve Framework...")
     
