@@ -1,6 +1,6 @@
-# VulnEvolve Framework
+# Xploit-Evolve Framework
 
-VulnEvolve is a general-purpose, automated, and continuous evolutionary solution-generation system. It uses an ensemble of Large Language Models (LLMs) managed by LangChain and LangGraph to generate, evaluate, mutate, and cross over programmatic solutions based on a given objective.
+Xploit-Evolve is a general-purpose, automated, and continuous evolutionary solution-generation system. It uses an ensemble of Large Language Models (LLMs) managed by LangChain and LangGraph to generate, evaluate, mutate, and cross over programmatic solutions based on a given objective.
 
 ## Architecture & File Structure
 
