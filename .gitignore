@@ -17,5 +17,3 @@ config.json
 Temporary files
 .temp/
 
-# Testing environment
-test_app/
