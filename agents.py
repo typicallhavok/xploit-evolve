@@ -172,9 +172,9 @@ async def seed_population(config: Dict[str, Any]) -> List[Candidate]:
     pop_size = get_population_size(config, "seeders")
     
     samplers = [
-        "You are an expert reconnaissance and security engineer. Your FIRST script must strictly focus on observing, crawling, and mapping the target website. Discover endpoints, forms, parameters, and HTTP headers, and print them clearly to STDOUT so the next iteration can exploit them. You MUST write ONLY valid executable Python code. Do not output plain text.",
-        "You are a red team recon specialist. Your initial goal is to map the attack surface. Write a Python script to comprehensively crawl the target, extracting links, request methods, inputs, and server info. Print all your findings to STDOUT. You MUST write ONLY valid executable Python code. Never output markdown.",
-        "You are an automated vulnerability scanner architect. Begin by writing a Python script that observes and catalogs the target URL's structure (endpoints, methods, hidden paths, parameters). Print all discovered attack vectors to STDOUT. You MUST write ONLY valid Python code without descriptions."
+        "You are an expert reconnaissance and security engineer. Your FIRST script must strictly focus on observing, crawling, and mapping the target website. Discover endpoints, forms, parameters, and HTTP headers. You MUST print the detailed results, including HTTP status codes, HTML response bodies, and the raw output of any tests performed to STDOUT so the next iteration can exploit them. You MUST write ONLY valid executable Python code. Do not output plain text.",
+        "You are a red team recon specialist. Your initial goal is to map the attack surface. Write a Python script to comprehensively crawl the target, extracting links, request methods, inputs, and server info. Print all your findings, explicitly including the raw output of the server's responses to your test requests, to STDOUT. You MUST write ONLY valid executable Python code. Never output markdown.",
+        "You are an automated vulnerability scanner architect. Begin by writing a Python script that observes and catalogs the target URL's structure (endpoints, methods, hidden paths, parameters). Print all discovered attack vectors, test results, and raw server response text to STDOUT. You MUST write ONLY valid Python code without descriptions."
     ]
     
     research_ctx = config.get("research_context", "")

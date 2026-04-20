@@ -19,7 +19,7 @@ async def main():
         "evolution_history": []
     }
     
-    print("Starting VulnEvolve Framework...")
+    print("Starting Xploit-Evolve Framework...")
     
     final_state = await compiled_graph.ainvoke(initial_state)
     
