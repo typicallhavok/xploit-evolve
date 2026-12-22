@@ -2,6 +2,10 @@
 
 Xploit-Evolve is a general-purpose, automated, and continuous evolutionary solution-generation system. It uses an ensemble of Large Language Models (LLMs) managed by LangChain and LangGraph to generate, evaluate, mutate, and cross over programmatic solutions based on a given objective.
 
+Inspired in part by DeepMind's [AlphaEvolve](https://deepmind.google/blog/alphaevolve-a-gemini-powered-coding-agent-for-designing-advanced-algorithms/): an evolutionary loop over LLM-generated programs, scored by an automated evaluator — applied here to security testing instead of algorithm design.
+
+**➡️ [See a real run's results](Report.md)** — reflected XSS and missing security headers found and scored by the framework end-to-end, backend used included, raw evidence in [`pentest-runs/`](pentest-runs/).
+
 ## Architecture & File Structure
 
 - **`main.py`**: The entry point of the framework. It loads the configuration, initializes the LangGraph state machine, and begins the evolutionary loop.

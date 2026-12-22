@@ -26,6 +26,7 @@ You can configure exactly which models perform which roles, enabling you to use 
 
 *   **`default_model`** *(dict)*: The fallback model to use if a specific agent role doesn't have an assigned model. Contains `base_url` and `model` name.
 *   **`agents`** *(dict)*: Allows you to define lists of API endpoints for specific agent classes (`seeders`, `evaluators`, `mutators`, `crossovers`). The framework distributes tasks among these models via round-robin.
+*   **`max_tokens`** *(int, default `4096`, per-endpoint)*: Caps how much a single LLM call can generate. Without this, a reasoning model with no natural stop point can run (and bill) indefinitely. Set it per-endpoint inside `agents`/`default_model` if a role genuinely needs more room.
 *   **Hosting a model**: any OpenAI-compatible `base_url` works (local server, cloud API, etc). `deploy/modal_vllm.py` deploys a vLLM OpenAI-compatible endpoint on [Modal](https://modal.com) if you don't already have one running — see the comment at the top of that file.
 *   **`population_sizes`** *(dict)*: How many tasks/solutions each phase handles per generation. This controls the breadth of the evolution.
     *   `seeders`: How many initial candidate scripts to generate.

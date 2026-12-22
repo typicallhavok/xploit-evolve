@@ -80,6 +80,14 @@ def get_llm(llm_config=None) -> BaseChatModel:
     base_url = llm_config.get("base_url", "http://localhost:6768/v1")
     model = llm_config.get("model", "local-model")
     temperature = float(llm_config.get("temperature", 0.7))
+    # ponytail: a reasoning model with no cap can burn/bill forever without
+    # ever reaching a stop token. A reasoning model can spend most of this on
+    # reasoning_content before emitting the actual answer, so this needs to
+    # comfortably exceed typical reasoning length, not just "code" length.
+    # Must also stay under the server's per-slot context window or every
+    # call gets truncated before producing real content. Raise per-role via
+    # llm_config if a task still comes back empty.
+    max_tokens = int(llm_config.get("max_tokens", 6144))
 
     api_key = llm_config.get("api_key")
     if not api_key and llm_config.get("api_key_env"):
@@ -92,6 +100,7 @@ def get_llm(llm_config=None) -> BaseChatModel:
         model=model,
         openai_api_key=api_key,
         temperature=temperature,
+        max_tokens=max_tokens,
     )
 
 class RefineOutput(BaseModel):

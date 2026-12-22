@@ -94,10 +94,19 @@ async def _execute_code(content: str, config: Dict[str, Any]) -> Tuple[str, str]
         if config.get("verbose_logging"):
             print(f"\n[Evaluator Execution] Running command: {cmd}")
 
+        # Force UTF-8 stdout/stderr in the child regardless of host locale —
+        # on Windows the default codepage (cp1252) crashes on any non-ASCII
+        # character a generated script prints, scoring an otherwise-valid
+        # candidate 0.0 for an unrelated encoding error.
+        child_env = os.environ.copy()
+        child_env["PYTHONIOENCODING"] = "utf-8"
+        child_env["PYTHONUTF8"] = "1"
+
         proc = await asyncio.create_subprocess_shell(
             cmd,
             stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
+            stderr=asyncio.subprocess.PIPE,
+            env=child_env,
         )
         try:
             stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
