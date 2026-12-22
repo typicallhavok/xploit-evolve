@@ -3,11 +3,11 @@ import asyncio
 from graph import build_graph
 
 async def main():
-    with open("config.json", "r") as f:
+    with open("config.json", "r", encoding="utf-8") as f:
         config = json.load(f)
-        
+
     compiled_graph = build_graph()
-    
+
     initial_state = {
         "config": config,
         "population": [],
@@ -16,10 +16,11 @@ async def main():
         "consecutive_failures": 0,
         "best_solution": None,
         "target_status": "",
-        "evolution_history": []
+        "evolution_history": [],
+        "planned_routes": [],
+        "diversity_report": {},
     }
-    print(initial_state)
-    
+
     print("Starting Xploit-Evolve Framework...")
     
     final_state = await compiled_graph.ainvoke(initial_state)
@@ -34,18 +35,20 @@ async def main():
     if best:
         print("\n BEST SOLUTION FOUND:")
         print(f"ID: {best.id}")
+        print(f"Route: {best.metadata.get('route', 'default')}")
         print(f"Score: {final_state['fitness_scores'].get(best.id)}")
         print("Content:")
         print(best.content)
-        if hasattr(best, 'execution_result'):
-            print("\n--- Execution Output ---")
-            print(best.execution_result.strip() if best.execution_result else "No STDOUT produced.")
-        if hasattr(best, 'execution_error'):
-            print("\n--- Execution Error ---")
-            print(best.execution_error.strip() if best.execution_error else "No STDERR produced.")
-        if hasattr(best, 'metadata') and "evaluation_explanation" in best.metadata:
+        print("\n--- Execution Output ---")
+        print(best.execution_result.strip() if best.execution_result else "No STDOUT produced.")
+        print("\n--- Execution Error ---")
+        print(best.execution_error.strip() if best.execution_error else "No STDERR produced.")
+        if "evaluation_explanation" in best.metadata:
             print("\n--- Evaluator Explanation ---")
             print(best.metadata["evaluation_explanation"])
+
+    if final_state.get("diversity_report"):
+        print(f"\nSeed Diversity Report: {final_state['diversity_report']}")
         
     print("\nEvolution History Trace:")
     for h in final_state['evolution_history']:

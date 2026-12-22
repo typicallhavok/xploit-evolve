@@ -23,4 +23,6 @@ class EvolutionState(TypedDict):
     best_solution: Optional[Candidate]
     target_status: str
     evolution_history: List[GenerationHistory]
+    planned_routes: List[Dict[str, str]]
+    diversity_report: Dict[str, Any]
     config: Dict[str, Any]

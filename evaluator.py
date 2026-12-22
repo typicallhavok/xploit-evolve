@@ -3,15 +3,16 @@ import os
 import sys
 import subprocess
 import tempfile
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Tuple
 from schemas import Candidate
-from agents import get_llm, get_agent_configs, distribute_tasks
+from agents import get_llm, get_agent_configs
+from diversity import code_fingerprint, extract_code_block
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import JsonOutputParser
 from pydantic import BaseModel, Field
 import json
-import re
 import ast
+import shlex
 
 class LLMScore(BaseModel):
     explanation: str = Field(description="Step by step reasoning for the assigned score based on STDOUT, STDERR, and Constraints. If the STDOUT indicates a vulnerability was found, you MUST explicitly explain the vulnerability, how it works, and what it affects.")
@@ -59,40 +60,40 @@ def _install_dependencies(content: str, verbose: bool = False):
         if verbose:
             print(f"[Evaluator Pre-execution] Dependency extraction warning: {e}")
 
-async def _execute_code(content: str, config: Dict[str, Any]) -> tuple[str, str]:
-    ext = config.get("execution_environment", {}).get("file_extension", ".py")
-    
-    # Force use of the active environment's Python executable for .py files
-    cmd_template = f"{sys.executable} {{file}}" if ext == ".py" else config.get("execution_environment", {}).get("command", f"{sys.executable} {{file}}")
-    
-    timeout = config.get("execution_environment", {}).get("timeout", 155.0)
+async def _execute_code(content: str, config: Dict[str, Any]) -> Tuple[str, str]:
+    exec_env = config.get("execution_environment", {})
+    ext = exec_env.get("file_extension", ".py")
+    raw_cmd = exec_env.get("command", f"{sys.executable} {{file}}").strip()
 
-    # Extract code from markdown block if present to remove explanatory text
-    code_match = re.search(r"```(?:python|py)?\s*\n(.*?)```", content, re.DOTALL | re.IGNORECASE)
-    if code_match:
-        content = code_match.group(1).strip()
-    elif "```" in content:
-        code_match = re.search(r"```(.*?)```", content, re.DOTALL)
-        if code_match:
-            content = code_match.group(1).strip()
+    # Only swap in sys.executable for default local python invocations so Docker commands stay intact
+    if ext == ".py" and raw_cmd in ("python {file}", "python3 {file}"):
+        cmd_template = f"{subprocess.list2cmdline([sys.executable])} {{file}}"
+    else:
+        cmd_template = raw_cmd
+
+    timeout = float(exec_env.get("timeout", 155.0))
+    auto_install = bool(exec_env.get("auto_install_deps", False))
+
+    content = extract_code_block(content)
 
     os.makedirs(".temp", exist_ok=True)
-    with tempfile.NamedTemporaryFile(suffix=ext, delete=False, mode="w", dir=".temp") as f:
-        # If it's python, we can sneak in the import sys. If not, just write content.
-        if ext == ".py":
-            await asyncio.to_thread(_install_dependencies, content, config.get("verbose_logging", False))
-            f.write("import sys\n# User content\n" + content)
-        else:
-            f.write(content)
-        temp_name = f.name
-        
-    # Replace {file} with the actual temp file path
-    cmd = cmd_template.replace("{file}", temp_name)
-    
-    if config.get("verbose_logging"):
-        print(f"\n[Evaluator Execution] Running command: {cmd}")
-        
+    temp_name = ""
     try:
+        with tempfile.NamedTemporaryFile(suffix=ext, delete=False, mode="w", encoding="utf-8", dir=".temp") as f:
+            if ext == ".py":
+                if auto_install:
+                    await asyncio.to_thread(_install_dependencies, content, config.get("verbose_logging", False))
+                f.write("import sys\n# User content\n" + content)
+            else:
+                f.write(content)
+            temp_name = f.name
+
+        quoted_file = subprocess.list2cmdline([temp_name]) if os.name == "nt" else shlex.quote(temp_name)
+        cmd = cmd_template.replace("{file}", quoted_file)
+
+        if config.get("verbose_logging"):
+            print(f"\n[Evaluator Execution] Running command: {cmd}")
+
         proc = await asyncio.create_subprocess_shell(
             cmd,
             stdout=asyncio.subprocess.PIPE,
@@ -100,7 +101,8 @@ async def _execute_code(content: str, config: Dict[str, Any]) -> tuple[str, str]
         )
         try:
             stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
-            out_str, err_str = stdout.decode(), stderr.decode()
+            out_str = stdout.decode("utf-8", errors="replace")
+            err_str = stderr.decode("utf-8", errors="replace")
             if config.get("verbose_logging"):
                 print(f"[Evaluator Execution] STDOUT:\n{out_str}\nSTDERR:\n{err_str}")
             return out_str, err_str
@@ -118,26 +120,37 @@ async def _execute_code(content: str, config: Dict[str, Any]) -> tuple[str, str]
             print(f"[Evaluator Execution] Error: {str(e)}")
         return "", str(e)
     finally:
-        os.unlink(temp_name)
+        if temp_name and os.path.exists(temp_name):
+            try:
+                os.unlink(temp_name)
+            except OSError:
+                pass
 
-async def _single_eval(llm_config, candidate: Candidate, config: Dict[str, Any]) -> float:
+async def _single_eval(llm_config, candidate: Candidate, config: Dict[str, Any]) -> Tuple[float, str]:
     try:
         llm = get_llm(llm_config)
         parser = JsonOutputParser(pydantic_object=LLMScore)
+        scoring_rules = config.get("scoring_rules", {})
+        rules_text = (
+            "\n".join(f"- {k}: {v}" for k, v in scoring_rules.items())
+            if isinstance(scoring_rules, dict) and scoring_rules
+            else "No extra scoring rules specified."
+        )
         prompt = ChatPromptTemplate.from_messages([
             ("system", "You are an automated code evaluator scoring code out of 10.\n"
                        "CRITICAL RULES:\n"
                        "1. If Execution STDERR contains 'SyntaxError', 'Traceback', or fatal errors, the score MUST BE 0.0. Plain text that fails to compile is worth 0.0.\n"
-                       "2. If the code executes correctly and STDOUT is present, be lenient and score based on how close it is to the objective. If the output indicates ANY vulnerability was found, your explanation MUST explicitly detail the exact vulnerability, why it occurs, and its impact.\n"
+                       "2. Score strictly against the objective, constraints, and scoring rules.\n"
                        "3. Do not use assert statements for evaluation.\n"
                        "You must output ONLY valid JSON containing 'explanation' and 'score'. Do not wrap in markdown."),
-            ("user", "Objective: {obj}\nConstraints: {constr}\n\nCode Content:\n{content}\n\nExecution STDOUT:\n{stdout}\n\nExecution STDERR / Errors:\n{stderr}\n\nFirst provide an explanation, then score this out of 10. Format details: {fmt}")
+            ("user", "Objective: {obj}\nConstraints: {constr}\n\nScoring Rules:\n{rules}\n\nCode Content:\n{content}\n\nExecution STDOUT:\n{stdout}\n\nExecution STDERR / Errors:\n{stderr}\n\nFirst provide an explanation, then score this out of 10. Format details: {fmt}")
         ])
         chain = prompt | llm
-        
+
         raw_res = await chain.ainvoke({
             "obj": config.get("objective"),
             "constr": "\n".join(config.get("constraints", [])),
+            "rules": rules_text,
             "content": candidate.content,
             "stdout": candidate.execution_result or "None",
             "stderr": candidate.execution_error or "None",
@@ -210,11 +223,34 @@ async def evaluate_candidate(candidate: Candidate, llm_configs: List[Dict[str, A
 
 async def evaluate_population(population: List[Candidate], config: Dict[str, Any]) -> Dict[str, float]:
     ensemble = get_agent_configs(config, "evaluators")
-    
-    # All evaluators evaluate each candidate
-    tasks = []
+
+    # Avoid re-running and re-scoring exact normalized duplicates within the same generation
+    scores_by_fp: Dict[str, Tuple[float, Dict[str, float], str, Optional[str], Optional[str]]] = {}
+    results: Dict[str, float] = {}
+
+    unique_groups: Dict[str, List[Candidate]] = {}
     for cand in population:
-        tasks.append(evaluate_candidate(cand, ensemble, config))
-        
-    scores = await asyncio.gather(*tasks)
-    return {cand.id: score for cand, score in zip(population, scores)}
+        fp = code_fingerprint(cand.content)
+        cand.metadata["content_hash"] = fp[:16]
+        unique_groups.setdefault(fp, []).append(cand)
+
+    fps = list(unique_groups.keys())
+    reps = [unique_groups[fp][0] for fp in fps]
+    rep_scores = await asyncio.gather(*(evaluate_candidate(rep, ensemble, config) for rep in reps))
+
+    for fp, rep, score in zip(fps, reps, rep_scores):
+        scores_by_fp[fp] = (
+            score,
+            dict(rep.ensemble_scores),
+            rep.metadata.get("evaluation_explanation", ""),
+            rep.execution_result,
+            rep.execution_error,
+        )
+        for cand in unique_groups[fp]:
+            cand.ensemble_scores = dict(scores_by_fp[fp][1])
+            cand.metadata["evaluation_explanation"] = scores_by_fp[fp][2]
+            cand.execution_result = scores_by_fp[fp][3]
+            cand.execution_error = scores_by_fp[fp][4]
+            results[cand.id] = score
+
+    return results

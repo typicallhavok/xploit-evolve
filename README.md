@@ -5,20 +5,24 @@ Xploit-Evolve is a general-purpose, automated, and continuous evolutionary solut
 ## Architecture & File Structure
 
 - **`main.py`**: The entry point of the framework. It loads the configuration, initializes the LangGraph state machine, and begins the evolutionary loop.
-- **`graph.py`**: Defines the `LangGraph` state machine. It wires together the execution nodes (`Refine`, `Seed`, `Evaluate`, `Research` (optional), and `Evolve`) and controls the routing conditional logic.
+- **`graph.py`**: Defines the `LangGraph` state machine. It wires together the execution nodes (`Refine`, `PlanRoutes`, `Seed`, `Evaluate`, `Evolve`) and controls the routing conditional logic.
 - **`agents.py`**: Contains the logic for the specific LLM agents:
   - **Refiner**: Hardens and clarifies user objectives.
-  - **Seeders**: Generates initial candidate solutions.
+  - **Planner**: Decides distinct high-level solution routes to explore before seeding.
+  - **Seeders**: Generates initial candidate solutions, one per route.
   - **Mutators**: Modifies candidates to fix errors and optimize.
+  - **Iterators**: Builds the next logical step on top of the current best candidate.
   - **Crossovers**: Combines the best functions of two parent candidates.
-  - **Researcher**: Analyzes consecutive failures and pulls deep context/hints to assist the agents.
 - **`evaluator.py`**: Handles code execution in an isolated/sandbox subprocess and parses multi-agent consensus to score the generations.
+- **`diversity.py`**: Deduplicates near-identical candidates and spreads parent/seed selection across routes.
 - **`schemas.py`**: Pydantic models and TypedDicts storing the structure of candidates, outputs, and the state graph.
 - **`config.json`**: The global configuration object regulating the entire setup.
 
 ## Configuration Guide (`config.json`)
 
-You can define isolated roles, population distributions, and fallback defaults using the configuration. 
+You can define isolated roles, population distributions, and fallback defaults using the configuration. Xploit-Evolve also strongly supports configuring Air-Gapped/Docker sandboxing to safely execute AI-generated offensive security scripts.
+
+**➡️ [Read the full Configuration & Sandboxing Guide here](CONFIGURATION.md)**
 
 ```json
 {
@@ -61,12 +65,24 @@ You can define isolated roles, population distributions, and fallback defaults u
 }
 ```
 
+
+
+### To run the program:
+
+*Note: It is highly recommended to run this framework using **Python 3.11.9**.*
+
+```bash
+pip install -r requirements.txt
+python main.py
+```
+
 ### Key Parameters:
 - **`agents`**: Routes specific tasks to specific LLM endpoints.
 - **`population_sizes`**: Integer count of tasks/candidates assigned to each phase. Distributed via round-robin to the endpoints provided in `agents`.
 - **`execution_environment`**: Allows flexible shell executions (Python, Bash, C++, etc.). `{file}` marks the sandbox target.
 - **`verbose_logging`**: Prints direct LLM generations and underlying `STDOUT`/`STDERR` terminal traces to the console bypass JSON formatting streams.
-- **RAG / Web Research Trigger**: When the framework evaluation phase produces *zero* viable candidates (all scored below threshold), it automatically triggers the Research node. This node uses `duckduckgo-search` to autonomously run a web query based on the stack trace/errors and injects live internet documentation to guide the Mutator agents.
+- **`route_planning` / `diversity`**: Control how many distinct solution routes are explored and how aggressively near-duplicate candidates are filtered. See [CONFIGURATION.md](CONFIGURATION.md) for details.
+- **`stop_condition.max_consecutive_failures`**: Stops the run early if every candidate fails this many generations in a row, instead of burning the full `max_generations` budget on a broken pipeline.
 
 ## Example Objective and Constraints
 OBJECTIVE:

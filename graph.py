@@ -2,7 +2,18 @@ import random
 import asyncio
 from langgraph.graph import StateGraph, END
 from schemas import EvolutionState, GenerationHistory
-from agents import seed_population, mutate_candidate, crossover_candidates, iterate_candidate, refine_objective, get_agent_configs, get_population_size, distribute_tasks
+from agents import (
+    seed_population_with_report,
+    plan_routes,
+    mutate_candidate,
+    crossover_candidates,
+    iterate_candidate,
+    refine_objective,
+    get_agent_configs,
+    get_population_size,
+    distribute_tasks,
+)
+from diversity import select_diverse_parents
 from evaluator import evaluate_population
 
 async def node_refine(state: EvolutionState):
@@ -15,10 +26,30 @@ async def node_refine(state: EvolutionState):
         config["constraints"] = constr
     return {"config": config}
 
+async def node_plan_routes(state: EvolutionState):
+    config = state["config"]
+    routes = await plan_routes(config)
+    if routes:
+        print(f"Planned {len(routes)} distinct routes: {[r['name'] for r in routes]}")
+    return {"planned_routes": routes}
+
 async def node_seed(state: EvolutionState):
     config = state["config"]
-    population = await seed_population(config)
-    return {"population": population, "generation_count": 0, "consecutive_failures": 0, "evolution_history": [], "fitness_scores": {}}
+    routes = state.get("planned_routes", [])
+    population, diversity_report = await seed_population_with_report(config, planned_routes=routes or None)
+    if diversity_report.get("enabled"):
+        print(
+            f"[Diversity] Kept {diversity_report['kept_count']}/{diversity_report['input_count']} seed(s) "
+            f"(dropped {diversity_report['dropped_count']}; routes: {diversity_report['route_counts']})"
+        )
+    return {
+        "population": population,
+        "diversity_report": diversity_report,
+        "generation_count": 0,
+        "consecutive_failures": 0,
+        "evolution_history": [],
+        "fitness_scores": {},
+    }
 
 async def node_evaluate(state: EvolutionState):
     population = state["population"]
@@ -36,9 +67,9 @@ async def node_evaluate(state: EvolutionState):
         best_cand = population[0]
         best_score = 0.0
     else:
-        return {"target_status": "WIN"} # Empty pop
+        return {"target_status": "WIN"}
 
-    history = state.get("evolution_history", [])
+    history = list(state.get("evolution_history", []))
     history.append(GenerationHistory(
         generation=state["generation_count"],
         best_fitness=best_score,
@@ -70,10 +101,13 @@ async def node_evolve(state: EvolutionState):
     scores = state["fitness_scores"]
     config = state["config"]
     
-    sorted_pop = sorted(population, key=lambda c: scores[c.id], reverse=True)
-    parents = sorted_pop[:2] 
-    
-    new_population = [parents[0]] 
+    if not population:
+        return {"population": [], "generation_count": state["generation_count"] + 1}
+
+    sorted_pop = sorted(population, key=lambda c: scores.get(c.id, 0.0), reverse=True)
+    parents = select_diverse_parents(sorted_pop, count=2, config=config)
+
+    new_population = [parents[0]]
     tasks = []
     
     # Process Mutators
@@ -112,24 +146,31 @@ async def node_evolve(state: EvolutionState):
 def condition_stop(state: EvolutionState):
     if state["target_status"] == "WIN":
         return "stop"
-        
+
     config = state["config"]
     if state["generation_count"] >= config.get("max_generations", 10):
         return "stop"
-            
+
+    max_failures = config.get("stop_condition", {}).get("max_consecutive_failures", 5)
+    if state.get("consecutive_failures", 0) >= max_failures:
+        print(f"\n[!] Stopping early: {max_failures} consecutive generations with no viable candidate.")
+        return "stop"
+
     return "continue"
 
 def build_graph():
     graph = StateGraph(EvolutionState)
-    
+
     graph.add_node("Refine", node_refine)
+    graph.add_node("PlanRoutes", node_plan_routes)
     graph.add_node("Seed", node_seed)
     graph.add_node("Evaluate", node_evaluate)
     graph.add_node("Evolve", node_evolve)
-    
+
     graph.set_entry_point("Refine")
-    
-    graph.add_edge("Refine", "Seed")
+
+    graph.add_edge("Refine", "PlanRoutes")
+    graph.add_edge("PlanRoutes", "Seed")
     graph.add_edge("Seed", "Evaluate")
     graph.add_conditional_edges(
         "Evaluate",
@@ -140,5 +181,5 @@ def build_graph():
         }
     )
     graph.add_edge("Evolve", "Evaluate")
-    
+
     return graph.compile()
