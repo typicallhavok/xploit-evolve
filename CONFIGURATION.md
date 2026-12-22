@@ -15,6 +15,8 @@ Below is a detailed explanation of all the configurable variables.
 *   **`evaluation_threshold`** *(float)*: The minimum score required for a candidate to be considered "viable". Candidates scoring below this across any evaluator are dropped before the best is picked.
 *   **`stop_condition`** *(dict)*: When to automatically halt the evolution loop. Contains `{"target_score": <float>}` and optionally `{"max_consecutive_failures": <int>}` (default 5) to bail out early if every candidate keeps failing.
 *   **`max_generations`** *(integer)*: The absolute maximum number of evolutionary loops the framework will run before giving up.
+*   **`max_concurrency`** *(integer, default `10`)*: Caps how many LLM calls (or sandbox executions) run at once within a single phase, so a large `population_size` doesn't fire off dozens of simultaneous requests/subprocesses.
+*   **`llm_retries`** *(integer, default `1`)*: How many extra attempts a mutate/iterate/crossover call gets on a transient LLM error before it falls back to reusing the parent's content unchanged.
 
 ---
 

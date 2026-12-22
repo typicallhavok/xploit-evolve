@@ -16,6 +16,33 @@ from diversity import (
     normalize_route,
 )
 
+def get_concurrency_limit(config: Dict[str, Any]) -> int:
+    return max(1, int(config.get("max_concurrency", 10)))
+
+async def bounded_gather(coros, limit: int, return_exceptions: bool = False):
+    """asyncio.gather, but caps how many of the given coroutines run at once
+    so a large population doesn't fire off dozens of simultaneous LLM calls
+    or subprocesses at once."""
+    sem = asyncio.Semaphore(limit)
+
+    async def _run(coro):
+        async with sem:
+            return await coro
+
+    return await asyncio.gather(*(_run(c) for c in coros), return_exceptions=return_exceptions)
+
+async def _ainvoke_with_retry(chain, params: Dict[str, Any], retries: int = 1):
+    """Retry a chain invocation a couple times before giving up, so a single
+    transient LLM error doesn't fall back to silently duplicating a parent
+    candidate."""
+    last_exc: Optional[Exception] = None
+    for _ in range(retries + 1):
+        try:
+            return await chain.ainvoke(params)
+        except Exception as e:
+            last_exc = e
+    raise last_exc
+
 def get_agent_configs(config: Dict[str, Any], role: str) -> List[Dict[str, Any]]:
     agents = config.get("agents", {})
     role_configs = agents.get(role, [])
@@ -294,7 +321,7 @@ async def seed_population_with_report(
         route = routes[i % len(routes)]
         tasks.append(_generate_seed_candidate(ep, route, config))
 
-    results = await asyncio.gather(*tasks, return_exceptions=True)
+    results = await bounded_gather(tasks, get_concurrency_limit(config), return_exceptions=True)
     raw_candidates: List[Candidate] = []
     for res in results:
         if isinstance(res, Exception):
@@ -332,7 +359,7 @@ async def seed_population_with_report(
                 ep = endpoint_slots[j % len(endpoint_slots)]
                 route = available_routes[j % len(available_routes)]
                 retry_tasks.append(_generate_seed_candidate(ep, route, config, avoid_routes=sorted(saturated)))
-            retry_results = await asyncio.gather(*retry_tasks, return_exceptions=True)
+            retry_results = await bounded_gather(retry_tasks, get_concurrency_limit(config), return_exceptions=True)
             for res in retry_results:
                 if isinstance(res, Candidate):
                     kept.append(res)
@@ -368,12 +395,12 @@ async def mutate_candidate(candidate: Candidate, llm_config: Dict[str, Any], con
     chain = prompt | llm
 
     try:
-        raw_res = await chain.ainvoke({
+        raw_res = await _ainvoke_with_retry(chain, {
             "objective": config.get("objective"),
             "constraints": "\n".join(config.get("constraints", [])),
             "content": candidate.content,
             "feedback": feedback
-        })
+        }, retries=config.get("llm_retries", 1))
         if config.get("verbose_logging"):
             print(f"[Mutate] Raw LLM output:\n{raw_res.content}\n")
         new_content = extract_code_block(raw_res.content)
@@ -410,14 +437,14 @@ async def iterate_candidate(candidate: Candidate, llm_config: Dict[str, Any], co
     chain = prompt | llm
     
     try:
-        raw_res = await chain.ainvoke({
+        raw_res = await _ainvoke_with_retry(chain, {
             "objective": config.get("objective"),
             "constraints": "\n".join(config.get("constraints", [])),
             "previous_script": candidate.content,
             "stdout": candidate.execution_result or "None",
             "stderr": candidate.execution_error or "None",
             "feedback": feedback
-        })
+        }, retries=config.get("llm_retries", 1))
         if config.get("verbose_logging"):
             print(f"[Iterate] Raw LLM output:\n{raw_res.content}\n")
         new_content = extract_code_block(raw_res.content)
@@ -455,14 +482,14 @@ async def crossover_candidates(parent1: Candidate, parent2: Candidate, llm_confi
     chain = prompt | llm
     
     try:
-        raw_res = await chain.ainvoke({
+        raw_res = await _ainvoke_with_retry(chain, {
             "objective": config.get("objective"),
             "constraints": "\n".join(config.get("constraints", [])),
             "parent1": parent1.content,
             "p1_feedback": p1_feedback,
             "parent2": parent2.content,
             "p2_feedback": p2_feedback
-        })
+        }, retries=config.get("llm_retries", 1))
         if config.get("verbose_logging"):
             print(f"[Crossover] Raw LLM output:\n{raw_res.content}\n")
         content = extract_code_block(raw_res.content)

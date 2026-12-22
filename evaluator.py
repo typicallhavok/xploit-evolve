@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 from typing import Dict, Any, List, Tuple
 from schemas import Candidate
-from agents import get_llm, get_agent_configs
+from agents import get_llm, get_agent_configs, get_concurrency_limit, bounded_gather
 from diversity import code_fingerprint, extract_code_block
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import JsonOutputParser
@@ -200,7 +200,7 @@ async def evaluate_candidate(candidate: Candidate, llm_configs: List[Dict[str, A
         candidate.execution_error = err
     
     tasks = [_single_eval(c, candidate, config) for c in llm_configs]
-    results = await asyncio.gather(*tasks)
+    results = await bounded_gather(tasks, get_concurrency_limit(config))
     
     ensemble_score = 0.0
     worst_score = float("inf")
@@ -236,7 +236,10 @@ async def evaluate_population(population: List[Candidate], config: Dict[str, Any
 
     fps = list(unique_groups.keys())
     reps = [unique_groups[fp][0] for fp in fps]
-    rep_scores = await asyncio.gather(*(evaluate_candidate(rep, ensemble, config) for rep in reps))
+    rep_scores = await bounded_gather(
+        (evaluate_candidate(rep, ensemble, config) for rep in reps),
+        get_concurrency_limit(config),
+    )
 
     for fp, rep, score in zip(fps, reps, rep_scores):
         scores_by_fp[fp] = (

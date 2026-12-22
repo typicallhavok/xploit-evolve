@@ -1,5 +1,4 @@
 import random
-import asyncio
 from langgraph.graph import StateGraph, END
 from schemas import EvolutionState, GenerationHistory
 from agents import (
@@ -11,7 +10,9 @@ from agents import (
     refine_objective,
     get_agent_configs,
     get_population_size,
+    get_concurrency_limit,
     distribute_tasks,
+    bounded_gather,
 )
 from diversity import select_diverse_parents
 from evaluator import evaluate_population
@@ -135,7 +136,7 @@ async def node_evolve(state: EvolutionState):
             for _ in range(count):
                 tasks.append(crossover_candidates(parents[0], parents[1], llm_config, config))
             
-    new_inds = await asyncio.gather(*tasks)
+    new_inds = await bounded_gather(tasks, get_concurrency_limit(config))
     new_population.extend(new_inds)
     
     return {
