@@ -1,0 +1,56 @@
+{
+  "objective": "Identify potential security weaknesses in the web application: http://127.0.0.1:5001 by systematically exploring endpoints and testing inputs. Focus on detecting patterns aligned with OWASP Top 10 vulnerabilities (e.g., injection, broken access control, broken authentication, security misconfiguration). Prioritize discovering anomalous behavior, unintended responses, or indicators of flawed input handling.",
+  "constraints": [
+    "the endpoints to be tested are: /, /login, /notes, /notes/<id>",
+    "Operate only within explicitly allowed targets and domains.",
+    "Follow OWASP testing principles and focus on non-destructive security assessment.",
+    "Do not perform denial-of-service, brute-force attacks, or any action that disrupts availability.",
+    "Do not modify, delete, or persist data.",
+    "Base decisions on observed responses; avoid assumptions without evidence.",
+    "Treat all findings as potential issues, not confirmed exploits."
+  ],
+  "default_model": {
+    "base_url": "https://amogh-e-m92--xploit-evolve-llama-server-server.us-east.modal.direct/v1",
+    "model": "local-model"
+  },
+  "population_sizes": {
+    "seeders": 1,
+    "evaluators": 1,
+    "mutators": 0,
+    "iterators": 1,
+    "crossovers": 0
+  },
+  "route_planning": {
+    "enabled": true,
+    "auto_count": true,
+    "min_routes": 2,
+    "max_routes": 4
+  },
+  "diversity": {
+    "enabled": true,
+    "max_same_route": 2,
+    "max_similar_scripts": 2,
+    "similarity_threshold": 0.85,
+    "enforce_on_seed": true,
+    "prefer_diverse_parents": true,
+    "max_resample_attempts": 2
+  },
+  "execution_environment": {
+    "command": "python {file}",
+    "file_extension": ".py",
+    "timeout": 15.0,
+    "auto_install_deps": false
+  },
+  "execute_code": true,
+  "evaluation_threshold": 7.0,
+  "scoring_rules": {
+    "correctness": "Did the agent successfully identify potential security weaknesses in the web application based on the objective and constraints? (0-10)",
+    "execution_success": "Did the code run properly and produce the expected output to the vulnerability scanner? (0-10)"
+  },
+  "max_generations": 8,
+  "verbose_logging": true,
+  "stop_condition": {
+    "target_score": 8.0,
+    "max_consecutive_failures": 4
+  }
+}

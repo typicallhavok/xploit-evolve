@@ -1,9 +1,11 @@
 import json
+import sys
 import asyncio
 from graph import build_graph
 
 async def main():
-    with open("config.json", "r", encoding="utf-8") as f:
+    config_path = sys.argv[1] if len(sys.argv) > 1 else "config.json"
+    with open(config_path, "r", encoding="utf-8") as f:
         config = json.load(f)
 
     compiled_graph = build_graph()
