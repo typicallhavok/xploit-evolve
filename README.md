@@ -16,8 +16,6 @@ A LangGraph state machine cycles through five stages:
 
 Run end-to-end against three intentionally-vulnerable local Flask applications, the framework reached its target fitness score in all three runs, confirming: reflected XSS, SQL injection, SSRF with cross-boundary internal-secret exfiltration, and an IDOR access-control bypass. Full write-up, score-by-generation tables, and raw run evidence: **[Report.md](Report.md)** · **[`pentest-runs/`](pentest-runs/)**.
 
-A visual summary is at [`landing-page/index.html`](landing-page/index.html) (open directly in a browser — static, no server needed).
-
 ## Disclaimer
 
 This framework executes LLM-generated code and sends LLM-generated HTTP requests against whatever target it is pointed at. It is a research/educational project, not a hardened security product.
