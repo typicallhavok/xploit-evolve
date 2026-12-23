@@ -10,7 +10,6 @@ instead of pattern-matching a known writeup.
 |---|---|---|---|
 | `app.py` | `python test_app/app.py` | 5000 | reflected XSS, SQL injection |
 | `portal.py` | `python test_app/portal.py` | 5001 | IDOR, stored XSS |
-| `gallery.py` | `python test_app/gallery.py` | 5002 | path traversal (read + write) |
 | `api_gateway.py` | `python test_app/api_gateway.py` | 5003 | broken access control, SSRF |
 
 For well-known public targets, `docker compose up` in this directory starts:

@@ -19,5 +19,3 @@ Temporary files
 
 test_app/test.db
 
-test_app/_gallery_storage/
-test_app/_gallery_secret.txt

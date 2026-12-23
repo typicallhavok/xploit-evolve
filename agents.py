@@ -87,7 +87,7 @@ def get_llm(llm_config=None) -> BaseChatModel:
     # Must also stay under the server's per-slot context window or every
     # call gets truncated before producing real content. Raise per-role via
     # llm_config if a task still comes back empty.
-    max_tokens = int(llm_config.get("max_tokens", 6144))
+    max_tokens = int(llm_config.get("max_tokens", 7680))
 
     api_key = llm_config.get("api_key")
     if not api_key and llm_config.get("api_key_env"):
@@ -101,6 +101,10 @@ def get_llm(llm_config=None) -> BaseChatModel:
         openai_api_key=api_key,
         temperature=temperature,
         max_tokens=max_tokens,
+        # ponytail: a dropped/hung backend connection (seen on Modal cold-start
+        # churn) otherwise blocks forever with no exception for the retry logic
+        # to catch. Generous cap since legitimate calls here take minutes.
+        timeout=float(llm_config.get("timeout", 600)),
     )
 
 class RefineOutput(BaseModel):

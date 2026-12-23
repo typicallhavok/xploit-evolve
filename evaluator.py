@@ -135,6 +135,18 @@ async def _execute_code(content: str, config: Dict[str, Any]) -> Tuple[str, str]
             except OSError:
                 pass
 
+def _truncate_for_prompt(text: str, max_chars: int, keep_tail: bool = False) -> str:
+    """Cap prompt-bound text so a verbose script doesn't blow the server's
+    per-slot context (observed: an 11985-token eval prompt against an
+    8192-token slot scored every candidate 0.0 on a context-overflow error,
+    not on the candidate's actual quality)."""
+    if not text or len(text) <= max_chars:
+        return text
+    marker = "\n...[truncated]...\n"
+    if keep_tail:
+        return marker + text[-max_chars:]
+    return text[:max_chars] + marker
+
 async def _single_eval(llm_config, candidate: Candidate, config: Dict[str, Any]) -> Tuple[float, str]:
     try:
         llm = get_llm(llm_config)
@@ -160,9 +172,9 @@ async def _single_eval(llm_config, candidate: Candidate, config: Dict[str, Any])
             "obj": config.get("objective"),
             "constr": "\n".join(config.get("constraints", [])),
             "rules": rules_text,
-            "content": candidate.content,
-            "stdout": candidate.execution_result or "None",
-            "stderr": candidate.execution_error or "None",
+            "content": _truncate_for_prompt(candidate.content, 4000),
+            "stdout": _truncate_for_prompt(candidate.execution_result or "None", 6000, keep_tail=True),
+            "stderr": _truncate_for_prompt(candidate.execution_error or "None", 2000, keep_tail=True),
             "fmt": parser.get_format_instructions()
         })
         if config.get("verbose_logging"):
